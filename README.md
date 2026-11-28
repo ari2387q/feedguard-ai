@@ -261,18 +261,6 @@ npm run build
 
 **Firefox:** Load as temporary add-on via `about:debugging` → "Load Temporary Add-on" → select `extension/manifest.json`. The extension is also published on [AMO](https://addons.mozilla.org/).
 
----
-
-## ⚙️ Environment Variables
-
-Create `backend/.env`:
-```env
-GROQ_API_KEY=gsk_your_key_here
-MONGODB_URI=mongodb+srv://aryanthegoat345_db_user:@@@@@@@@@@@@feedguard-ai.rj4c0ex.mongodb.net/?appName=feedguard-ai
-PORT=3001
-```
-
----
 
 ## 📡 API Reference
 
