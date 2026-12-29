@@ -28,7 +28,6 @@
   ];
 
   const RAGEBAIT_KEYWORDS = [
-    ,
     'can\'t believe',
     'outrageous',
     'shocking truth',
@@ -87,9 +86,10 @@
   function injectWarningBadge(article, result) {
     if (article.querySelector('.fg-tweet-warning')) return;
 
-    const { toxic, ragebait, reason } = result;
+    const { toxic, ragebait, spam, reason } = result;
     const isToxic = toxic;
     const isRage = ragebait;
+    const isSpam = spam;
 
     const banner = document.createElement('div');
     banner.className = 'fg-tweet-warning';
@@ -105,9 +105,11 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     `;
 
-    const icon = isToxic ? '☣️' : '⚠️';
+    const icon = isToxic ? '☣️' : isSpam ? '🚫' : '⚠️';
     const label = isToxic
       ? 'Toxic Content Detected'
+      : isSpam
+      ? 'Spam Detected'
       : isRage
       ? 'Rage Bait Detected'
       : 'Potentially Harmful';
@@ -255,7 +257,7 @@
     // Cache check
     if (analysisCache.has(text)) {
       const cached = analysisCache.get(text);
-      if (cached.toxic || cached.ragebait) {
+      if (cached.toxic || cached.ragebait || cached.spam) {
         injectWarningBadge(article, cached);
       }
       return;
@@ -281,7 +283,7 @@
       // Re-check cache in case processed while queued
       if (analysisCache.has(text)) {
         const cached = analysisCache.get(text);
-        if (cached.toxic || cached.ragebait) {
+        if (cached.toxic || cached.ragebait || cached.spam) {
           injectWarningBadge(article, cached);
         }
         return;
@@ -289,11 +291,12 @@
 
       // Layer 2A: ML spam check
       if (settings.spamFilter) {
-        const spamResult = await withTimeout(checkSpam(text), 2000).catch(() => null);
+        const spamResult = await withTimeout(checkSpam(text), 8000).catch(() => null);
         if (spamResult && spamResult.label === 'SPAM' && (spamResult.confidence || 0) >= 65) {
           const spamData = {
             toxic: false,
             ragebait: false,
+            spam: true,
             clickbait: false,
             reason: `ML spam detector flagged this (${spamResult.confidence}% confident)`,
           };
@@ -305,7 +308,7 @@
       }
 
       // Layer 2B: ML toxic check
-      const toxicResult = await withTimeout(checkToxic(text), 2000).catch(() => null);
+      const toxicResult = await withTimeout(checkToxic(text), 8000).catch(() => null);
       if (toxicResult && toxicResult.label === 'TOXIC' && (toxicResult.confidence || 0) >= 65) {
         const toxicData = {
           toxic: true,
@@ -328,7 +331,7 @@
               type: 'ANALYZE_TWEET',
               payload: { text },
             }),
-            3500
+            8000
           ).catch(() => null);
 
           if (result && !result.error && (result.toxic || result.ragebait)) {

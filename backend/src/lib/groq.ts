@@ -107,7 +107,8 @@ ${text}
     ],
     model: MODEL,
     temperature: 0.1,
-    max_tokens: 200,
+    max_tokens: 1024,
+    response_format: { type: 'json_object' },
   });
 
   // Extract the raw JSON string from the API response
@@ -115,8 +116,10 @@ ${text}
 
   // Try to convert JSON string into a JavaScript object
   try {
-    // JSON.parse() converts: '{"toxic":true}' → { toxic: true }
-    const parsed = JSON.parse(raw) as AnalysisResult;
+    // Strip markdown code fences or surrounding text if present
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    const cleaned = jsonMatch ? jsonMatch[0] : raw;
+    const parsed = JSON.parse(cleaned) as AnalysisResult;
     // Safely extract each field with validation
     const toxic = Boolean(parsed.toxic);              // Ensure true/false
     const ragebait = Boolean(parsed.ragebait);        // Ensure true/false
