@@ -4,8 +4,10 @@ dotenv.config();
 
 const allowedOrigins = [
   process.env.CLIENT_URL,
+  'http://localhost:3000',
   'http://localhost:5173',
-];
+  'https://feedguard-ai-dashboard.vercel.app',
+].filter(Boolean);
 
 export const corsMiddleware = cors({
   origin: (origin, callback) => {

@@ -4,6 +4,7 @@ export interface DailyStat {
   date: string;
   timeSpent: number;
   filtered: number;
+  tweetsScanned: number;
   toxicBlocked: number;
   spamBlocked: number;
 }
@@ -11,99 +12,147 @@ export interface DailyStat {
 export interface UpsertPayload {
   userId: string;
   videosFiltered?: number;
+  tweetsScanned?: number;
   toxicBlocked?: number;
   spamBlocked?: number;
   timeSpent?: number;
 }
 
+export interface WeeklySummary {
+  toxicBlocked: number;
+  spamBlocked: number;
+  tweetsScanned: number;
+  timeSpent: number;
+  toxicRate: number;
+  spamRate: number;
+  prevWeekBlocked: number;
+  blockedDeltaPct: number | null;
+}
+
+export function computeWeeklySummary(dailyStats: DailyStat[], now = new Date()): WeeklySummary {
+  const byDate = new Map<string, DailyStat>();
+  for (const d of dailyStats) {
+    if (d?.date) byDate.set(d.date, d);
+  }
+
+  let toxicBlocked = 0;
+  let spamBlocked = 0;
+  let tweetsScanned = 0;
+  let timeSpent = 0;
+  let prevWeekBlocked = 0;
+
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(now.getTime() - i * 86400000).toISOString().split('T')[0];
+    const s = byDate.get(dt);
+    if (s) {
+      toxicBlocked += s.toxicBlocked || 0;
+      spamBlocked += s.spamBlocked || 0;
+      tweetsScanned += s.tweetsScanned || 0;
+      timeSpent += s.timeSpent || 0;
+    }
+  }
+
+  for (let i = 7; i < 14; i++) {
+    const dt = new Date(now.getTime() - i * 86400000).toISOString().split('T')[0];
+    const s = byDate.get(dt);
+    if (s) {
+      prevWeekBlocked += (s.toxicBlocked || 0) + (s.spamBlocked || 0);
+    }
+  }
+
+  const currentBlocked = toxicBlocked + spamBlocked;
+  const toxicRate = tweetsScanned > 0 ? Math.round((toxicBlocked / tweetsScanned) * 1000) / 10 : 0;
+  const spamRate = tweetsScanned > 0 ? Math.round((spamBlocked / tweetsScanned) * 1000) / 10 : 0;
+  const blockedDeltaPct =
+    prevWeekBlocked > 0
+      ? Math.round(((currentBlocked - prevWeekBlocked) / prevWeekBlocked) * 100)
+      : null;
+
+  return {
+    toxicBlocked,
+    spamBlocked,
+    tweetsScanned,
+    timeSpent,
+    toxicRate,
+    spamRate,
+    prevWeekBlocked,
+    blockedDeltaPct,
+  };
+}
+
 /**
  * Service layer for user operations.
- * Handles business logic for creating, updating, and retrieving user stats.
+ * Uses atomic MongoDB updates so concurrent extension requests never overwrite each other.
  */
 export const userService = {
-  /**
-   * Upserts user stats — creates if not exists, updates if exists.
-   * @param payload - User data with optional stat increments
-   * @returns Updated user document
-   */
   upsertUserStats: async (payload: UpsertPayload) => {
-    try {
-      const {
-        userId,
-        videosFiltered = 0,
-        toxicBlocked = 0,
-        spamBlocked = 0,
-        timeSpent = 0,
-      } = payload;
+    const {
+      userId,
+      videosFiltered = 0,
+      tweetsScanned = 0,
+      toxicBlocked = 0,
+      spamBlocked = 0,
+      timeSpent = 0,
+    } = payload;
 
-      const today = new Date().toISOString().split('T')[0];
-      let user = await User.findOne({ userId });
+    const today = new Date().toISOString().split('T')[0];
 
-      if (!user) {
-        // Create new user
-        user = new User({
-          userId,
+    // Step 1: Atomically increment top-level totals + today's dailyStats entry if it exists
+    let user = await User.findOneAndUpdate(
+      { userId, 'dailyStats.date': today },
+      {
+        $inc: {
           videosFiltered,
+          tweetsScanned,
           toxicBlocked,
           spamBlocked,
           timeSpent,
-          dailyStats: [
-            {
-              date: today,
-              timeSpent,
-              filtered: videosFiltered,
-              toxicBlocked,
-              spamBlocked,
-            },
-          ],
-        });
-      } else {
-        // Update existing user
-        user.videosFiltered += videosFiltered;
-        user.toxicBlocked += toxicBlocked;
-        user.spamBlocked = (user.spamBlocked || 0) + spamBlocked;
-        user.timeSpent += timeSpent;
+          'dailyStats.$.timeSpent': timeSpent,
+          'dailyStats.$.filtered': videosFiltered,
+          'dailyStats.$.tweetsScanned': tweetsScanned,
+          'dailyStats.$.toxicBlocked': toxicBlocked,
+          'dailyStats.$.spamBlocked': spamBlocked,
+        },
+      },
+      { new: true }
+    );
 
-        // Update or create today's daily stat
-        const todayEntry = user.dailyStats.find(
-          (d: DailyStat) => d.date === today
-        );
-        if (todayEntry) {
-          todayEntry.timeSpent += timeSpent;
-          todayEntry.filtered += videosFiltered;
-          todayEntry.toxicBlocked = (todayEntry.toxicBlocked || 0) + toxicBlocked;
-          todayEntry.spamBlocked = (todayEntry.spamBlocked || 0) + spamBlocked;
-        } else {
-          user.dailyStats.push({
-            date: today,
-            timeSpent,
-            filtered: videosFiltered,
+    if (!user) {
+      // Step 2: Either user doesn't exist yet, or today's entry doesn't exist yet
+      user = await User.findOneAndUpdate(
+        { userId },
+        {
+          $inc: {
+            videosFiltered,
+            tweetsScanned,
             toxicBlocked,
             spamBlocked,
-          });
-        }
-      }
-
-      await user.save();
-      return user;
-    } catch (err) {
-      console.error('[userService.upsertUserStats] Error:', err);
-      throw new Error('Failed to upsert user stats.');
+            timeSpent,
+          },
+          $push: {
+            dailyStats: {
+              $each: [
+                {
+                  date: today,
+                  timeSpent,
+                  filtered: videosFiltered,
+                  tweetsScanned,
+                  toxicBlocked,
+                  spamBlocked,
+                },
+              ],
+              $slice: -90,
+            },
+          },
+        },
+        { new: true, upsert: true }
+      );
     }
+
+    return user;
   },
 
-  /**
-   * Retrieves user stats by userId.
-   * @param userId - The user ID
-   * @returns User document or null if not found
-   */
   getUserStats: async (userId: string) => {
-    try {
-      const user = await User.findOne({ userId });
-      return user;
-    } catch (err) {
-      console.error('[userService.getUserStats] Error:', err);
-      throw new Error('Failed to retrieve user stats.');
-    }
+    return User.findOne({ userId }).lean();
   },
 };

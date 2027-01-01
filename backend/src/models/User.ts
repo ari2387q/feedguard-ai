@@ -5,6 +5,7 @@ export interface IDailyStat {
   date: string;
   timeSpent: number;
   filtered: number;
+  tweetsScanned: number;
   toxicBlocked: number;
   spamBlocked: number;
 }
@@ -13,6 +14,7 @@ export interface IDailyStat {
 export interface IUser extends Document {
   userId: string;
   videosFiltered: number;
+  tweetsScanned: number;
   toxicBlocked: number;
   spamBlocked: number;
   timeSpent: number;
@@ -29,6 +31,8 @@ const DailyStatSchema = new Schema<IDailyStat>(
     timeSpent: { type: Number, default: 0 },
     /** Number of videos filtered on this date */
     filtered: { type: Number, default: 0 },
+    /** Number of tweets scanned on this date */
+    tweetsScanned: { type: Number, default: 0 },
     /** Number of toxic tweets blocked on this date */
     toxicBlocked: { type: Number, default: 0 },
     /** Number of spam tweets blocked on this date */
@@ -43,6 +47,8 @@ const UserSchema = new Schema<IUser>(
     userId: { type: String, required: true, unique: true, index: true },
     /** Total videos flagged as clickbait */
     videosFiltered: { type: Number, default: 0 },
+    /** Total tweets scanned */
+    tweetsScanned: { type: Number, default: 0 },
     /** Total toxic tweets/posts blocked */
     toxicBlocked: { type: Number, default: 0 },
     /** Total spam tweets/posts blocked */

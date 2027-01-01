@@ -1,12 +1,19 @@
 import { Request, Response } from 'express';
-import { userService } from '../services/userService';
+import mongoose from 'mongoose';
+import { userService, computeWeeklySummary } from '../services/userService';
 
 export interface UserStatsBody {
   userId: string;
   videosFiltered?: number;
+  tweetsScanned?: number;
   toxicBlocked?: number;
   spamBlocked?: number;
   timeSpent?: number;
+}
+
+function nonNegativeInt(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) return 0;
+  return Math.min(Math.floor(val), 100000);
 }
 
 /**
@@ -19,30 +26,27 @@ export const userController = {
     req: Request<unknown, unknown, UserStatsBody>,
     res: Response
   ): Promise<void> => {
-    try {
-      const {
-        userId,
-        videosFiltered = 0,
-        toxicBlocked = 0,
-        spamBlocked = 0,
-        timeSpent = 0,
-      } = req.body;
+    if (mongoose.connection.readyState !== 1) {
+      res.status(503).json({ error: 'Database is not connected.' });
+      return;
+    }
 
-      // Validation
-      if (!userId || typeof userId !== 'string') {
-        res
-          .status(400)
-          .json({ error: 'Missing or invalid "userId" field.' });
+    try {
+      const { userId, videosFiltered, tweetsScanned, toxicBlocked, spamBlocked, timeSpent } =
+        req.body ?? {};
+
+      if (!userId || typeof userId !== 'string' || userId.length > 128) {
+        res.status(400).json({ error: 'Missing or invalid "userId" field.' });
         return;
       }
 
-      // Delegate to service
       const user = await userService.upsertUserStats({
-        userId,
-        videosFiltered,
-        toxicBlocked,
-        spamBlocked,
-        timeSpent,
+        userId: userId.trim(),
+        videosFiltered: nonNegativeInt(videosFiltered),
+        tweetsScanned: nonNegativeInt(tweetsScanned),
+        toxicBlocked: nonNegativeInt(toxicBlocked),
+        spamBlocked: nonNegativeInt(spamBlocked),
+        timeSpent: nonNegativeInt(timeSpent),
       });
 
       res.json({ success: true, user });
@@ -54,38 +58,42 @@ export const userController = {
 
   /**
    * GET /api/user?userId=<id>
-   * Controller that retrieves user stats by userId.
+   * Controller that retrieves user stats by userId along with a 7-day weekly summary.
    */
   getStats: async (req: Request, res: Response): Promise<void> => {
+    if (mongoose.connection.readyState !== 1) {
+      res.status(503).json({ error: 'Database is not connected.' });
+      return;
+    }
+
     try {
       const userId = req.query.userId as string | undefined;
 
-      // Validation
-      if (!userId) {
-        res
-          .status(400)
-          .json({ error: 'Missing "userId" query parameter.' });
+      if (!userId || !userId.trim()) {
+        res.status(400).json({ error: 'Missing "userId" query parameter.' });
         return;
       }
 
-      // Delegate to service
-      const user = await userService.getUserStats(userId);
+      const user = await userService.getUserStats(userId.trim());
 
       if (!user) {
-        // Return a clean default user object if it doesn't exist in DB yet
         res.json({
           user: {
-            userId,
+            userId: userId.trim(),
             videosFiltered: 0,
+            tweetsScanned: 0,
             toxicBlocked: 0,
+            spamBlocked: 0,
             timeSpent: 0,
             dailyStats: [],
-          }
+          },
+          weeklySummary: computeWeeklySummary([]),
         });
         return;
       }
 
-      res.json({ user });
+      const weeklySummary = computeWeeklySummary(user.dailyStats || []);
+      res.json({ user, weeklySummary });
     } catch (err) {
       console.error('[userController.getStats] Error:', err);
       res.status(500).json({ error: 'Failed to retrieve user data.' });
