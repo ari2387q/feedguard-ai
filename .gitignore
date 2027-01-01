@@ -32,3 +32,5 @@ Thumbs.db
 *.sw?
 *.zip
 ml-service/venv/
+__pycache__/
+*.pyc
