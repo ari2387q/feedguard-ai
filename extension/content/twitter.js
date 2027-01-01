@@ -14,67 +14,145 @@
   /** @type {WeakSet<Element>} Tracks already-processed tweet elements */
   const processedTweets = new WeakSet();
 
-  /** @type {Map<string, { toxic: boolean, ragebait: boolean, clickbait: boolean, reason: string }>} */
+  /** @type {Map<string, { toxic: boolean, ragebait: boolean, clickbait: boolean, spam?: boolean, reason: string }>} */
+  const MAX_CACHE_SIZE = 500;
   const analysisCache = new Map();
 
-  // Local Heuristic Scoring
+  function setCache(key, value) {
+    if (analysisCache.has(key)) {
+      analysisCache.delete(key);
+    } else if (analysisCache.size >= MAX_CACHE_SIZE) {
+      const oldestKey = analysisCache.keys().next().value;
+      if (oldestKey !== undefined) analysisCache.delete(oldestKey);
+    }
+    analysisCache.set(key, value);
+  }
 
-  const TOXIC_KEYWORDS = [
-    'trash', 'garbage',
-    'kill yourself', 'kys', 'die', 'worthless', 'retard', 'retarded',
-    'clown', 'brain dead', 'braindead', 'degenerate',
-    'scum', 'subhuman', 'piece of shit', 'cry harder', 'cope harder',
-    'seethe', 'ratio +', 'kill urself', 'loser', 'asshole', 'bastard',
+  /** @type {Set<string>} Tracks tweet texts currently queued/in-flight to prevent duplicate API calls */
+  const inFlightTexts = new Set();
+
+  // Local Heuristic Scoring (Weighted, Normalized, Explainable)
+
+  const SEVERE_TOXIC_PATTERNS = [
+    /\b(kill\s+(your\s*self|urself)|kys)\b/i,
+    /\b(retard|retarded|subhuman|piece\s+of\s+shit|brain\s*dead)\b/i,
+    /\b(worthless|degenerate|scum|asshole|bastard)\b/i,
   ];
 
-  const RAGEBAIT_KEYWORDS = [
-    'can\'t believe',
-    'outrageous',
-    'shocking truth',
-    'you need to hear this',
-    'wake up',
-    'nobody talks about',
-    'everyone is ignoring',
-    'they\'re hiding',
-    'the media won\'t show',
-    'you won\'t believe',
-    'you won\'t believe what',
-    'must see',
-    'must read',
-    'don\'t miss',
-    'no one is talking about',
-    'the truth about',
-    'you need to know',
-    'you need to hear',
-    'here\'s why',
-    'bet you didn\'t know',
-    'media is lying',
-    'they don\'t want you to see',
-    'proof that',
+  const MILD_TOXIC_PATTERNS = [
+    /\b(trash|garbage|clown|loser|idiot|moron|stupid)\b/i,
+    /\b(cry\s+harder|cope\s+harder|seethe)\b/i,
   ];
 
+  const SPAM_PATTERNS = [
+    { re: /\b(bit\.ly|tinyurl\.com|t\.me|discord\.gg)\/\S+/i, weight: 35, signal: 'suspicious_link' },
+    { re: /\b(free|claim|airdrop|giveaway)\b.{0,40}\b(crypto|eth|sol|btc|usdt|nft|token)\b/i, weight: 45, signal: 'crypto_giveaway' },
+    { re: /\b(dm\s+(me|for)|check\s+bio|link\s+in\s+bio)\b.{0,30}\b(promo|collab|signal|profit|earn)\b/i, weight: 35, signal: 'promo_bait' },
+    { re: /\b(guaranteed\s+returns|100x|passive\s+income|whatsapp\s+me)\b/i, weight: 40, signal: 'financial_spam' },
+  ];
+
+  const RAGEBAIT_PATTERNS = [
+    { re: /\b(outrageous|shocking\s+truth|media\s+is\s+lying)\b/i, weight: 30, signal: 'sensational_claim' },
+    { re: /\b(they'?re\s+hiding|they\s+don'?t\s+want\s+you\s+to\s+see|the\s+media\s+won'?t\s+show)\b/i, weight: 35, signal: 'conspiracy_framing' },
+    { re: /\byou\s+won'?t\s+believe\b/i, weight: 25, signal: 'curiosity_gap' },
+  ];
+
+  function normalizeText(text) {
+    return text
+      .normalize('NFKC')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function normalizeLeetspeak(text) {
+    return text
+      .toLowerCase()
+      .replace(/@/g, 'a')
+      .replace(/0/g, 'o')
+      .replace(/1/g, 'i')
+      .replace(/\$/g, 's')
+      .replace(/3/g, 'e');
+  }
+ wana ask u ...wen is te render wakeup started..is it wen x.com is opned firstly ina new tab 
   /**
-   * Returns true if the text matches immediate toxic or rage-bait keywords.
-   * @param {string} text
-   * @returns {{ likelyToxic: boolean, likelyRagebait: boolean, reason: string }}
+   * Computes weighted heuristic scores across spam, toxicity, and rage-bait.
+   * @param {string} rawText
+   * @returns {{ spamScore: number, toxicScore: number, ragebaitScore: number, signals: string[] }}
    */
-  function quickHeuristicCheck(text) {
-    if (!text) return { likelyToxic: false, likelyRagebait: false, reason: '' };
-    const lower = text.toLowerCase();
+  function scoreHeuristics(rawText) {
+    if (!rawText) return { spamScore: 0, toxicScore: 0, ragebaitScore: 0, signals: [] };
 
-    for (const kw of TOXIC_KEYWORDS) {
-      if (lower.includes(kw)) {
-        return { likelyToxic: true, likelyRagebait: false, reason: `Toxic keyword detected: "${kw}"` };
+    const norm = normalizeText(rawText);
+    const leet = normalizeLeetspeak(norm);
+    const signals = [];
+    let spamScore = 0;
+    let toxicScore = 0;
+    let ragebaitScore = 0;
+
+    // Negation / reporting guard reduces false positives on quoted or reported speech
+    const isQuotedOrNegated = /^["“]|(\b(not|never|said|called|reported|claims?)\b)/i.test(norm);
+
+    for (const re of SEVERE_TOXIC_PATTERNS) {
+      if (re.test(norm) || re.test(leet)) {
+        toxicScore += isQuotedOrNegated ? 40 : 75;
+        signals.push('severe_toxic');
+        break;
       }
     }
 
-    for (const kw of RAGEBAIT_KEYWORDS) {
-      if (lower.includes(kw)) {
-        return { likelyToxic: false, likelyRagebait: true, reason: `Rage-bait pattern detected: "${kw}"` };
+    for (const re of MILD_TOXIC_PATTERNS) {
+      if (re.test(norm)) {
+        toxicScore += isQuotedOrNegated ? 10 : 25;
+        signals.push('mild_toxic');
       }
     }
 
-    return { likelyToxic: false, likelyRagebait: false, reason: '' };
+    for (const { re, weight, signal } of SPAM_PATTERNS) {
+      if (re.test(norm)) {
+        spamScore += weight;
+        signals.push(signal);
+      }
+    }
+
+    const mentions = (norm.match(/@\w+/g) || []).length;
+    const hashtags = (norm.match(/#\w+/g) || []).length;
+    if (mentions >= 4) {
+      spamScore += 25;
+      signals.push('mention_flood');
+    }
+    if (hashtags >= 5) {
+      spamScore += 25;
+      signals.push('hashtag_flood');
+    }
+
+    for (const { re, weight, signal } of RAGEBAIT_PATTERNS) {
+      if (re.test(norm)) {
+        ragebaitScore += weight;
+        signals.push(signal);
+      }
+    }
+
+    const letters = norm.replace(/[^a-zA-Z]/g, '');
+    if (letters.length >= 15) {
+      const upperRatio = (letters.match(/[A-Z]/g) || []).length / letters.length;
+      if (upperRatio > 0.55) {
+        ragebaitScore += 20;
+        signals.push('excessive_caps');
+      }
+    }
+
+    if (/[!?]{2,}/.test(norm)) {
+      ragebaitScore += 15;
+      signals.push('excessive_punctuation');
+    }
+
+    return {
+      spamScore: Math.min(100, spamScore),
+      toxicScore: Math.min(100, toxicScore),
+      ragebaitScore: Math.min(100, ragebaitScore),
+      signals,
+    };
   }
 
   //Badge Injection
@@ -146,7 +224,7 @@
     banner.appendChild(textWrap);
 
     // Insert the banner before the tweet's main content
-    const tweetContent = article.querySelector('[data-testid="tweetText"]');
+    const tweetContent = findTweetTextEl(article);
     if (tweetContent) {
       tweetContent.style.filter = 'blur(4px)';
       tweetContent.style.transition = 'filter 0.3s ease';
@@ -195,6 +273,19 @@
     }
   }
 
+  async function classifyTweet(text) {
+    const unified = await safeSendMessage({ type: 'CLASSIFY_TWEET', payload: { text } });
+    if (unified && !unified.error && unified.spam && unified.toxic) {
+      return unified;
+    }
+    // Fallback if backend hasn't deployed /api/classify yet
+    const [spam, toxic] = await Promise.all([
+      settings.spamFilter ? checkSpam(text) : Promise.resolve(null),
+      checkToxic(text),
+    ]);
+    return { spam, toxic };
+  }
+
   // NEW - goes through background.js
   async function checkSpam(text) {
     return safeSendMessage({ type: 'CHECK_SPAM', payload: { text } });
@@ -236,7 +327,60 @@
       });
   }
 
+  function findTweetContainers() {
+    const classic = document.querySelectorAll('article[data-testid="tweet"]');
+    if (classic.length > 0) return [...classic];
+
+    const roleArticles = document.querySelectorAll('[role="article"]');
+    if (roleArticles.length > 0) return [...roleArticles];
+
+    // Fallback: locate tweet cards via /<user>/status/<id> permalink anchors (no expensive '*' scan)
+    const statusLinks = [...document.querySelectorAll('a[href*="/status/"]')].filter((a) =>
+      /^\/[^/]+\/status\/\d+$/.test(a.getAttribute('href') || '')
+    );
+    const seen = new Set();
+    const containers = [];
+    for (const link of statusLinks) {
+      const href = link.getAttribute('href');
+      if (seen.has(href)) continue;
+      seen.add(href);
+
+      let cur = link.parentElement;
+      let candidate = null;
+      for (let i = 0; i < 8 && cur && cur !== document.body; i++) {
+        const distinctIds = new Set(
+          [...cur.querySelectorAll('a[href*="/status/"]')]
+            .map((a) => (a.getAttribute('href') || '').match(/\/status\/(\d+)/)?.[1])
+            .filter(Boolean)
+        );
+        if (distinctIds.size > 1) break;
+        if (findTweetTextEl(cur)) candidate = cur;
+        cur = cur.parentElement;
+      }
+      if (candidate && !containers.includes(candidate)) {
+        containers.push(candidate);
+      }
+    }
+    return containers;
+  }
+
   // Tweet Analysis
+  function findTweetTextEl(container) {
+    const byTestId = container.querySelector('[data-testid="tweetText"]');
+    if (byTestId) return byTestId;
+
+    const byLang = [...container.querySelectorAll('[lang][dir="auto"]')].find(
+      (el) => !el.closest('a, button') && (el.textContent?.trim().length || 0) >= 3
+    );
+    if (byLang) return byLang;
+
+    const dirAutos = [...container.querySelectorAll('div[dir="auto"], span[dir="auto"]')].filter(
+      (el) => !el.closest('a, button') && (el.textContent?.trim().length || 0) >= 10
+    );
+    dirAutos.sort((a, b) => (b.textContent?.length || 0) - (a.textContent?.length || 0));
+    return dirAutos[0] || null;
+  }
+
   /**
    * Analyzes a single tweet element using the Tri-Layer pipeline:
    * Layer 1: Local Heuristics (0ms, 100% offline)
@@ -248,13 +392,13 @@
     if (processedTweets.has(article)) return;
     processedTweets.add(article);
 
-    const textEl = article.querySelector('[data-testid="tweetText"]');
+    const textEl = findTweetTextEl(article);
     if (!textEl) return;
 
     const text = textEl.textContent.trim();
     if (!text || text.length < 3) return;
 
-    // Cache check
+    // Cache & in-flight check
     if (analysisCache.has(text)) {
       const cached = analysisCache.get(text);
       if (cached.toxic || cached.ragebait || cached.spam) {
@@ -262,24 +406,41 @@
       }
       return;
     }
+    if (inFlightTexts.has(text)) return;
 
-    // ─── Layer 1: Instant Local Heuristic Pre-Screen (0ms) ────────────────
-    const heuristic = quickHeuristicCheck(text);
-    if (heuristic.likelyToxic || heuristic.likelyRagebait) {
+    // ─── Layer 1: Weighted Local Heuristic Pre-Screen (0ms) ───────────────
+    const h = scoreHeuristics(text);
+    if (h.toxicScore >= 65) {
       const heuristicData = {
-        toxic: heuristic.likelyToxic,
-        ragebait: heuristic.likelyRagebait,
+        toxic: true,
+        ragebait: false,
         clickbait: false,
-        reason: heuristic.reason || 'Flagged by FeedGuard heuristic rules',
+        reason: `Flagged by FeedGuard heuristics (${h.signals.join(', ')})`,
       };
-      analysisCache.set(text, heuristicData);
+      setCache(text, heuristicData);
       injectWarningBadge(article, heuristicData);
       updateToxicStats();
       return;
     }
+    if (settings.spamFilter && h.spamScore >= 65) {
+      const spamData = {
+        toxic: false,
+        ragebait: false,
+        spam: true,
+        clickbait: false,
+        reason: `Flagged as spam by FeedGuard heuristics (${h.signals.join(', ')})`,
+      };
+      setCache(text, spamData);
+      injectWarningBadge(article, spamData);
+      updateSpamStats();
+      return;
+    }
+
+    inFlightTexts.add(text);
 
     // ─── Layer 2 & 3: Queued ML & AI Analysis (Non-blocking) ─────────────
     enqueueAnalysis(async () => {
+      try {
       // Re-check cache in case processed while queued
       if (analysisCache.has(text)) {
         const cached = analysisCache.get(text);
@@ -289,10 +450,16 @@
         return;
       }
 
+      let hadMlError = false;
+      const mlResult = await withTimeout(classifyTweet(text), 8000).catch(() => null);
+      const spamResult = mlResult?.spam || null;
+      const toxicResult = mlResult?.toxic || null;
+
       // Layer 2A: ML spam check
       if (settings.spamFilter) {
-        const spamResult = await withTimeout(checkSpam(text), 8000).catch(() => null);
-        if (spamResult && spamResult.label === 'SPAM' && (spamResult.confidence || 0) >= 65) {
+        if (!spamResult || spamResult.error) {
+          hadMlError = true;
+        } else if (spamResult.label === 'SPAM' && (spamResult.confidence || 0) >= 65) {
           const spamData = {
             toxic: false,
             ragebait: false,
@@ -300,7 +467,7 @@
             clickbait: false,
             reason: `ML spam detector flagged this (${spamResult.confidence}% confident)`,
           };
-          analysisCache.set(text, spamData);
+          setCache(text, spamData);
           injectWarningBadge(article, spamData);
           updateSpamStats();
           return;
@@ -308,23 +475,37 @@
       }
 
       // Layer 2B: ML toxic check
-      const toxicResult = await withTimeout(checkToxic(text), 8000).catch(() => null);
-      if (toxicResult && toxicResult.label === 'TOXIC' && (toxicResult.confidence || 0) >= 65) {
+      if (!toxicResult || toxicResult.error) {
+        hadMlError = true;
+      } else if (toxicResult.label === 'TOXIC' && (toxicResult.confidence || 0) >= 65) {
         const toxicData = {
           toxic: true,
           ragebait: false,
           clickbait: false,
           reason: `ML toxicity model flagged this (${toxicResult.confidence}% confident)`,
         };
-        analysisCache.set(text, toxicData);
+        setCache(text, toxicData);
         injectWarningBadge(article, toxicData);
         updateToxicStats();
         return;
       }
 
-      // Layer 3: Escalate to Groq LLM for nuanced posts
-      const isProvocative = /[!?]{2,}/.test(text) || text.length > 80;
-      if (isProvocative) {
+      // Layer 3: Conditional escalation to Groq LLM
+      // Confident ML CLEAN (>= 85%) bypasses Groq unless rage-bait/toxic heuristic signals are present
+      const confidentClean =
+        toxicResult &&
+        !toxicResult.error &&
+        toxicResult.label === 'CLEAN' &&
+        (toxicResult.confidence || 0) >= 85;
+      const uncertainToxic =
+        toxicResult && !toxicResult.error && (toxicResult.confidence || 0) < 65;
+      const shouldEscalate =
+        h.ragebaitScore >= 30 ||
+        h.toxicScore >= 25 ||
+        uncertainToxic ||
+        (!confidentClean && text.length > 80);
+
+      if (shouldEscalate) {
         try {
           const result = await withTimeout(
             safeSendMessage({
@@ -334,8 +515,13 @@
             8000
           ).catch(() => null);
 
-          if (result && !result.error && (result.toxic || result.ragebait)) {
-            analysisCache.set(text, result);
+          if (!result || result.error) {
+            // Do not cache backend/LLM failures as clean
+            return;
+          }
+
+          if (result.toxic || result.ragebait) {
+            setCache(text, result);
             injectWarningBadge(article, result);
             updateToxicStats();
             return;
@@ -344,11 +530,17 @@
           if (!err?.message?.includes('Extension context invalidated')) {
             console.warn('[FeedGuard Twitter] Background AI error:', err);
           }
+          return;
         }
       }
 
-      // Mark clean in cache so we don't re-analyze on re-scroll
-      analysisCache.set(text, { toxic: false, ragebait: false, clickbait: false, reason: '' });
+      // Only cache clean result if ML checks did not fail/timeout
+      if (!hadMlError) {
+        setCache(text, { toxic: false, ragebait: false, clickbait: false, reason: '' });
+      }
+      } finally {
+        inFlightTexts.delete(text);
+      }
     });
   }
 
@@ -424,10 +616,11 @@
   function processTweets() {
     if (!settings.toxicFilter) return;
 
-    const articles = document.querySelectorAll('article[data-testid="tweet"]');
+    const articles = findTweetContainers();
     articles.forEach((article) => {
       analyzeTweet(article);
-    });}
+    });
+  }
    //Watches for new tweets injected into the DOM (infinite scroll, navigation).
   //Debounce funtion 
   function debounce(fn, delay) {

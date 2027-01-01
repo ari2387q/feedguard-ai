@@ -124,6 +124,9 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'CHECK_TOXIC':
       handleCheckToxic(message.payload, sendResponse);
       break;
+    case 'CLASSIFY_TWEET':
+      handleClassifyTweet(message.payload, sendResponse);
+      break;
     case 'SYNC_STATS':
       syncLocalStatsToBackend()
         .then(() => sendResponse({ success: true }))
@@ -283,35 +286,53 @@ async function handleSummarize(payload, sendResponse) {
   }
 }
 
-async function handleCheckSpam(payload, sendResponse) {
+async function postJsonWithTimeout(path, body, timeoutMs = 9000) {
+  const backendUrl = await getBackendUrl();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const backendUrl = await getBackendUrl();
-    const response = await fetch(`${backendUrl}/api/spam`, {
+    const response = await fetch(`${backendUrl}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: payload.text }),
+      body: JSON.stringify(body),
+      signal: controller.signal,
     });
-    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(`Backend returned ${response.status}`);
+    }
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleCheckSpam(payload, sendResponse) {
+  try {
+    const data = await postJsonWithTimeout('/api/spam', { text: payload.text });
     sendResponse(data);
   } catch (err) {
     console.error('[FeedGuard] CHECK_SPAM error:', err);
-    sendResponse(null);
+    sendResponse({ error: err instanceof Error ? err.message : String(err) });
   }
 }
 
 async function handleCheckToxic(payload, sendResponse) {
   try {
-    const backendUrl = await getBackendUrl();
-    const response = await fetch(`${backendUrl}/api/toxic`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: payload.text }),
-    });
-    const data = await response.json();
+    const data = await postJsonWithTimeout('/api/toxic', { text: payload.text });
     sendResponse(data);
   } catch (err) {
     console.error('[FeedGuard] CHECK_TOXIC error:', err);
-    sendResponse(null);
+    sendResponse({ error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+async function handleClassifyTweet(payload, sendResponse) {
+  try {
+    const data = await postJsonWithTimeout('/api/classify', { text: payload.text });
+    sendResponse(data);
+  } catch (err) {
+    console.error('[FeedGuard] CLASSIFY_TWEET error:', err);
+    sendResponse({ error: err instanceof Error ? err.message : String(err) });
   }
 }
 
