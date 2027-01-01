@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Toggle from './components/Toggle';
 import Stats from './components/Stats';
+import { ShieldLogo, ToxicIcon, SpamIcon } from './components/Icons';
 
 /** Shape of persisted settings stored in chrome.storage.sync */
 export interface Settings {
@@ -132,7 +133,7 @@ const App: React.FC = () => {
       {/* Header */}
       <header style={styles.header}>
         <div style={styles.logo}>
-          <span style={styles.logoIcon}>🛡️</span>
+          <span style={styles.logoIcon}><ShieldLogo size={24} /></span>
           <div>
             <div style={styles.logoName}>FeedGuard AI</div>
             <div style={styles.logoSub}>Feed Curator</div>
@@ -152,7 +153,7 @@ const App: React.FC = () => {
           id="toggle-toxic"
           label="Toxic Content Filter"
           description="Flags rage bait & toxic tweets on X"
-          icon="☣️"
+          icon={<ToxicIcon size={18} color="#f59e0b" />}
           enabled={settings.toxicFilter}
           onToggle={() => handleToggle('toxicFilter')}
         />
@@ -160,7 +161,7 @@ const App: React.FC = () => {
           id="toggle-spam"
           label="Spam Filter"
           description="Detects and hides spam tweets"
-          icon="🚫"
+          icon={<SpamIcon size={18} color="#f87171" />}
           enabled={settings.spamFilter}
           onToggle={() => handleToggle('spamFilter')}
         />
@@ -261,7 +262,9 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 8,
   },
   logoIcon: {
-    fontSize: 22,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   logoName: {
     fontSize: 15,

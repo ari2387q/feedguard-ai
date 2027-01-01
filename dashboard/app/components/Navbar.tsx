@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
+import { ShieldLogo } from './Icons';
 
 export default function Navbar() {
   const searchParams = useSearchParams();
@@ -15,9 +16,9 @@ export default function Navbar() {
   useEffect(() => {
     if (urlUserId) {
       setCurrentId(urlUserId);
-      localStorage.setItem('feedguard_user_id', urlUserId);
+      localStorage.setItem('feedguard_userId', urlUserId);
     } else {
-      const stored = localStorage.getItem('feedguard_user_id');
+      const stored = localStorage.getItem('feedguard_userId');
       if (stored) {
         setCurrentId(stored);
         router.replace(`/?userId=${stored}`);
@@ -32,7 +33,7 @@ export default function Navbar() {
     e.preventDefault();
     if (inputValue.trim()) {
       const trimmed = inputValue.trim();
-      localStorage.setItem('feedguard_user_id', trimmed);
+      localStorage.setItem('feedguard_userId', trimmed);
       setCurrentId(trimmed);
       setIsEditing(false);
       router.push(`/?userId=${trimmed}`);
@@ -43,8 +44,8 @@ export default function Navbar() {
   return (
     <nav className="sticky top-0 z-50 w-full border-b border-border bg-bg/80 backdrop-blur-md">
       <div className="max-w-6xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between">
-        <Link href={`/?userId=${currentId || 'demo'}`} className="flex items-center gap-2">
-          <span className="text-2xl">🛡️</span>
+        <Link href={`/?userId=${currentId || 'demo'}`} className="flex items-center gap-2.5">
+          <ShieldLogo size={28} />
           <div className="flex flex-col">
             <span className="text-sm font-bold text-white tracking-tight leading-tight">
               FeedGuard AI

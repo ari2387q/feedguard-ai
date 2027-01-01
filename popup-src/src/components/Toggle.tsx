@@ -8,8 +8,8 @@ interface ToggleProps {
   label: string;
   /** Short description shown below the label */
   description: string;
-  /** Emoji/icon prefix */
-  icon: string;
+  /** Icon element */
+  icon: React.ReactNode;
   /** Current on/off state */
   enabled: boolean;
   /** Called when the user clicks the toggle */
@@ -75,10 +75,12 @@ const styles: Record<string, React.CSSProperties> = {
     minWidth: 0,
   },
   icon: {
-    fontSize: 18,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
     flexShrink: 0,
     width: 24,
-    textAlign: 'center',
+    height: 24,
   },
   textBlock: {
     display: 'flex',

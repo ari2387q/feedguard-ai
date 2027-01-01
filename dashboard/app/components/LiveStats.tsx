@@ -2,18 +2,20 @@
 
 import React, { useState, useEffect } from 'react';
 import StatCard from './StatCard';
+import { ClockIcon, SearchGlassIcon, ToxicIcon, SpamIcon } from './Icons';
 
 interface LiveStatsProps {
   userId: string;
-  initialTimeSaved: string;
-  initialVideosFiltered: number;
-  initialToxicBlocked: number;
 }
 
-interface Stats {
-  timeSaved: string;
-  videosFiltered: number;
+interface StatsState {
+  timeSpent: string;
+  tweetsScanned: number;
   toxicBlocked: number;
+  spamBlocked: number;
+  toxicRate: number;
+  spamRate: number;
+  blockedDeltaPct: number | null;
 }
 
 function formatDuration(seconds: number): string {
@@ -27,42 +29,43 @@ function formatDuration(seconds: number): string {
   return rm ? `${h}h ${rm}m` : `${h}h`;
 }
 
-export default function LiveStats({
-  userId,
-  initialTimeSaved,
-  initialVideosFiltered,
-  initialToxicBlocked,
-}: LiveStatsProps) {
-  const [stats, setStats] = useState<Stats>({
-    timeSaved: initialTimeSaved,
-    videosFiltered: initialVideosFiltered,
-    toxicBlocked: initialToxicBlocked,
+export default function LiveStats({ userId }: LiveStatsProps) {
+  const [stats, setStats] = useState<StatsState>({
+    timeSpent: '0m',
+    tweetsScanned: 0,
+    toxicBlocked: 0,
+    spamBlocked: 0,
+    toxicRate: 0,
+    spamRate: 0,
+    blockedDeltaPct: null,
   });
 
   useEffect(() => {
     const fetchStats = async () => {
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://feedguard.onrender.com';
-        const res = await fetch(`${apiUrl}/api/user?userId=${userId}`, { cache: 'no-store' });
+        const res = await fetch(`/api/user?userId=${encodeURIComponent(userId)}`, {
+          cache: 'no-store',
+        });
         if (!res.ok) return;
         const data = await res.json();
 
         const today = new Date().toISOString().split('T')[0];
-        const todayStats = data?.user?.dailyStats?.find((s: {date: string}) => s.date === today);
+        const todayStats = data?.user?.dailyStats?.find((s: { date: string }) => s.date === today);
+        const weekly = data?.weeklySummary;
 
-        const allTimeFiltered = data?.user?.videosFiltered || 0;
-        const allTimeToxic = data?.user?.toxicBlocked || 0;
-        const allTimeSpam = data?.user?.spamBlocked || 0;
-        const allTimeTime = data?.user?.timeSpent || 0;
-
-        const todayFiltered = (todayStats?.filtered || 0) + (todayStats?.spamBlocked || 0);
-        const todayToxic = todayStats?.toxicBlocked || 0;
-        const todayTime = todayStats?.timeSpent || 0;
+        const displayTime = todayStats?.timeSpent ?? data?.user?.timeSpent ?? 0;
+        const displayScanned = todayStats?.tweetsScanned ?? data?.user?.tweetsScanned ?? 0;
+        const displayToxic = todayStats?.toxicBlocked ?? data?.user?.toxicBlocked ?? 0;
+        const displaySpam = todayStats?.spamBlocked ?? data?.user?.spamBlocked ?? 0;
 
         setStats({
-          timeSaved: formatDuration(todayTime > 0 ? todayTime : allTimeTime),
-          videosFiltered: todayFiltered > 0 ? todayFiltered : allTimeFiltered + allTimeSpam,
-          toxicBlocked: todayToxic > 0 ? todayToxic : allTimeToxic,
+          timeSpent: formatDuration(displayTime),
+          tweetsScanned: displayScanned,
+          toxicBlocked: displayToxic,
+          spamBlocked: displaySpam,
+          toxicRate: weekly?.toxicRate ?? 0,
+          spamRate: weekly?.spamRate ?? 0,
+          blockedDeltaPct: weekly?.blockedDeltaPct ?? null,
         });
       } catch {
         // Keep existing values on error
@@ -74,26 +77,28 @@ export default function LiveStats({
     return () => clearInterval(interval);
   }, [userId]);
 
+  const deltaLabel =
+    stats.blockedDeltaPct !== null
+      ? `${stats.blockedDeltaPct >= 0 ? '+' : ''}${stats.blockedDeltaPct}% vs last wk`
+      : undefined;
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <StatCard title="Time on X (Today)" value={stats.timeSpent} icon={<ClockIcon size={20} />} />
+      <StatCard title="Tweets Scanned" value={stats.tweetsScanned.toString()} icon={<SearchGlassIcon size={20} />} />
       <StatCard
-        title="Time Saved (Est)"
-        value={stats.timeSaved}
-        icon="⏱️"
-        trend="+12% this week"
-        trendPositive={true}
-      />
-      <StatCard
-        title="Tweets Filtered (ML)"
-        value={stats.videosFiltered.toString()}
-        icon="🐦"
-        trendPositive={true}
-      />
-      <StatCard
-        title="Toxic Posts Blocked"
+        title="Toxic Blocked"
         value={stats.toxicBlocked.toString()}
-        icon="☣️"
+        icon={<ToxicIcon size={20} />}
+        trend={stats.toxicRate > 0 ? `${stats.toxicRate}% 7d rate` : deltaLabel}
         trendPositive={false}
+      />
+      <StatCard
+        title="Spam Blocked"
+        value={stats.spamBlocked.toString()}
+        icon={<SpamIcon size={20} />}
+        trend={stats.spamRate > 0 ? `${stats.spamRate}% 7d rate` : undefined}
+        trendPositive={true}
       />
     </div>
   );

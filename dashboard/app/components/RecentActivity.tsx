@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { ToxicIcon, SpamIcon, SearchGlassIcon, ClockIcon } from './Icons';
 
 interface Activity {
   id: string;
   action: string;
   time: string;
-  icon: string;
+  icon: React.ReactNode;
   timestamp: number;
 }
 
@@ -26,7 +27,9 @@ export default function RecentActivity({ userId = 'demo' }: { userId?: string })
 
   const fetchActivities = async () => {
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://feedguard.onrender.com'}/api/user?userId=${userId}`);
+      const response = await fetch(`/api/user?userId=${encodeURIComponent(userId)}`, {
+        cache: 'no-store',
+      });
       if (!response.ok) throw new Error('Failed to fetch stats');
       
       const result = await response.json();
@@ -40,56 +43,46 @@ export default function RecentActivity({ userId = 'demo' }: { userId?: string })
       // Generate activities based on stats
       const newActivities: Activity[] = [];
       
-      sorted.forEach((stat: any, index: number) => {
-        const date = new Date(stat.date);
-        const isToday = date.toDateString() === new Date().toDateString();
-        const timeAgo = getTimeAgo(date);
-        
-        // Add activity for toxic posts blocked
+      sorted.forEach((stat: any) => {
+        const label = stat.date === new Date().toISOString().split('T')[0] ? 'Today' : stat.date;
+
         if ((stat.toxicBlocked || 0) > 0) {
           newActivities.push({
             id: `toxic-${stat.date}`,
             action: `Blocked ${stat.toxicBlocked} toxic/ragebait post${stat.toxicBlocked !== 1 ? 's' : ''}`,
-            time: timeAgo,
-            icon: '☣️',
-            timestamp: date.getTime() + 2,
+            time: label,
+            icon: <ToxicIcon size={15} />,
+            timestamp: new Date(stat.date).getTime() + 2,
           });
         }
 
-        // Add activity for spam posts blocked
         if ((stat.spamBlocked || 0) > 0) {
           newActivities.push({
             id: `spam-${stat.date}`,
             action: `Filtered ${stat.spamBlocked} spam tweet${stat.spamBlocked !== 1 ? 's' : ''}`,
-            time: timeAgo,
-            icon: '🚫',
-            timestamp: date.getTime() + 1,
+            time: label,
+            icon: <SpamIcon size={15} />,
+            timestamp: new Date(stat.date).getTime() + 1,
           });
         }
 
-        // Add activity for filtered videos
-        if (stat.filtered > 0) {
-          const prevFiltered = index > 0 ? sorted[index - 1].filtered : 0;
-          const filtered = stat.filtered - prevFiltered;
-          if (filtered > 0 || index === 0) {
-            newActivities.push({
-              id: `filtered-${stat.date}`,
-              action: `Filtered ${filtered > 0 ? filtered : stat.filtered} tweet${filtered !== 1 ? 's' : ''}`,
-              time: timeAgo,
-              icon: '🐦',
-              timestamp: date.getTime(),
-            });
-          }
+        if ((stat.tweetsScanned || 0) > 0) {
+          newActivities.push({
+            id: `scanned-${stat.date}`,
+            action: `Scanned ${stat.tweetsScanned} tweet${stat.tweetsScanned !== 1 ? 's' : ''}`,
+            time: label,
+            icon: <SearchGlassIcon size={15} />,
+            timestamp: new Date(stat.date).getTime(),
+          });
         }
-        
-        // Add activity for time spent
-        if (stat.timeSpent > 300) { // More than 5 minutes
+
+        if ((stat.timeSpent || 0) >= 60) {
           newActivities.push({
             id: `time-${stat.date}`,
-            action: `Spent ${formatDuration(stat.timeSpent)} on feed`,
-            time: timeAgo,
-            icon: '⏱️',
-            timestamp: date.getTime(),
+            action: `Spent ${formatDuration(stat.timeSpent)} on X`,
+            time: label,
+            icon: <ClockIcon size={15} />,
+            timestamp: new Date(stat.date).getTime(),
           });
         }
       });

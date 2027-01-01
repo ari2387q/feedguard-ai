@@ -74,7 +74,7 @@
       .replace(/\$/g, 's')
       .replace(/3/g, 'e');
   }
- wana ask u ...wen is te render wakeup started..is it wen x.com is opned firstly ina new tab 
+
   /**
    * Computes weighted heuristic scores across spam, toxicity, and rage-bait.
    * @param {string} rawText
@@ -398,6 +398,8 @@
     const text = textEl.textContent.trim();
     if (!text || text.length < 3) return;
 
+    pendingScanned += 1;
+
     // Cache & in-flight check
     if (analysisCache.has(text)) {
       const cached = analysisCache.get(text);
@@ -655,6 +657,20 @@
 
   //Bootstrap
 
+  let pendingScanned = 0;
+
+  async function flushActivityStats(extraTimeSeconds = 0) {
+    if (pendingScanned === 0 && extraTimeSeconds === 0) return;
+    const payload = {
+      tweetsScanned: pendingScanned,
+      timeSpent: extraTimeSeconds,
+    };
+    pendingScanned = 0;
+    try {
+      await safeSendMessage({ type: 'UPDATE_STATS', payload });
+    } catch (_) {}
+  }
+
   /**
    * Initializes the Twitter content script.
    */
@@ -670,6 +686,17 @@
 
     processTweets();
     startObserver();
+
+    // Flush scanned tweet count & active X browsing time periodically
+    setInterval(() => {
+      if (!isContextValid()) return;
+      const activeSeconds = document.visibilityState === 'visible' ? 30 : 0;
+      flushActivityStats(activeSeconds);
+    }, 30000);
+
+    window.addEventListener('pagehide', () => {
+      flushActivityStats(0);
+    });
 
     console.log('[FeedGuard AI] Twitter/X content script active. Settings:', settings);
   }

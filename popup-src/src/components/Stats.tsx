@@ -1,5 +1,6 @@
 import React from 'react';
 import type { DailyStats } from '../App';
+import { ToxicIcon, SpamIcon } from './Icons';
 
 /** Props for the Stats component */
 interface StatsProps {
@@ -9,7 +10,7 @@ interface StatsProps {
 
 /** A single stat tile configuration */
 interface StatTile {
-  icon: string;
+  icon: React.ReactNode;
   label: string;
   value: string;
   color: string;
@@ -17,33 +18,25 @@ interface StatTile {
 }
 
 /**
- * Renders three stat cards showing today's:
- *  - Videos filtered (clickbait)
- *  - Time spent on feed (formatted)
- *  - Toxic content blocked
+ * Renders stat cards showing today's toxic and spam blocked counts.
  */
 const Stats: React.FC<StatsProps> = ({ stats }) => {
-
-
-
-
   const tiles: StatTile[] = [
     {
-      icon: '☣️',
+      icon: <ToxicIcon size={18} color="#34d399" />,
       label: 'Toxic Blocked',
       value: String(stats.toxicBlocked),
       color: '#34d399',
       bg: 'rgba(52,211,153,0.08)',
     },
     {
-      icon: '🚫',
+      icon: <SpamIcon size={18} color="#f87171" />,
       label: 'Spam Blocked',
       value: String(stats.spamBlocked ?? 0),
       color: '#f87171',
       bg: 'rgba(239,68,68,0.08)',
     },
   ];
-
 
   return (
     <div style={styles.grid}>
@@ -69,20 +62,21 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
     paddingTop: 2,
   },
-
   card: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    padding: '10px 8px',
+    padding: '9px 8px',
     borderRadius: 10,
     cursor: 'default',
     transition: 'transform 0.15s ease',
   },
   tileIcon: {
-    fontSize: 18,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tileValue: {
     fontSize: 16,

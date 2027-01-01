@@ -28,6 +28,7 @@ async function getBackendUrl() {
 /** Default stats object for daily tracking */
 const DEFAULT_STATS = {
   videosFiltered: 0,
+  tweetsScanned: 0,
   timeSpent: 0,
   toxicBlocked: 0,
   spamBlocked: 0,
@@ -70,8 +71,11 @@ ext.alarms.onAlarm.addListener(async (alarm) => {
     const today = new Date().toISOString().split('T')[0];
     const { stats } = await ext.storage.local.get('stats');
     if (stats && stats.date !== today) {
+      await syncLocalStatsToBackend();
+      const fresh = { ...DEFAULT_STATS, date: today };
       await ext.storage.local.set({
-        stats: { ...DEFAULT_STATS, date: today },
+        stats: fresh,
+        syncedStats: fresh,
       });
       console.log('[FeedGuard] Daily stats reset for:', today);
     }
@@ -166,23 +170,30 @@ async function handleGetSettings(sendResponse) {
 async function handleUpdateStats(payload, sendResponse) {
   try {
     const today = new Date().toISOString().split('T')[0];
-    const { stats } = await ext.storage.local.get('stats');
-    const current = stats && stats.date === today ? stats : { ...DEFAULT_STATS, date: today };
+    const { stats, syncedStats } = await ext.storage.local.get(['stats', 'syncedStats']);
+    const isNewDay = !stats || stats.date !== today;
+    const current = isNewDay ? { ...DEFAULT_STATS, date: today } : stats;
 
     const updated = {
       ...current,
       videosFiltered: (current.videosFiltered || 0) + (payload.videosFiltered || 0),
+      tweetsScanned: (current.tweetsScanned || 0) + (payload.tweetsScanned || 0),
       toxicBlocked: (current.toxicBlocked || 0) + (payload.toxicBlocked || 0),
       spamBlocked: (current.spamBlocked || 0) + (payload.spamBlocked || 0),
       timeSpent: (current.timeSpent || 0) + (payload.timeSpent || 0),
     };
 
-    await ext.storage.local.set({ stats: updated });
+    const nextStorage = { stats: updated };
+    if (isNewDay || (syncedStats && syncedStats.date !== today)) {
+      nextStorage.syncedStats = { ...DEFAULT_STATS, date: today };
+    }
+    await ext.storage.local.set(nextStorage);
 
     // Sync summary stats to the backend so the dashboard matches extension activity.
     const syncSuccess = await postStatsToBackend({
       userId: await getUserId(),
       videosFiltered: payload.videosFiltered || 0,
+      tweetsScanned: payload.tweetsScanned || 0,
       toxicBlocked: payload.toxicBlocked || 0,
       spamBlocked: payload.spamBlocked || 0,
       timeSpent: payload.timeSpent || 0,
@@ -239,16 +250,21 @@ async function syncLocalStatsToBackend() {
     const { stats, syncedStats } = await ext.storage.local.get(['stats', 'syncedStats']);
     if (!stats) return;
 
-    const last = syncedStats || { videosFiltered: 0, toxicBlocked: 0, spamBlocked: 0, timeSpent: 0, date: stats.date };
+    const last =
+      syncedStats && syncedStats.date === stats.date
+        ? syncedStats
+        : { videosFiltered: 0, tweetsScanned: 0, toxicBlocked: 0, spamBlocked: 0, timeSpent: 0, date: stats.date };
     const delta = {
       userId: await getUserId(),
       videosFiltered: Math.max(0, (stats.videosFiltered || 0) - (last.videosFiltered || 0)),
+      tweetsScanned: Math.max(0, (stats.tweetsScanned || 0) - (last.tweetsScanned || 0)),
       toxicBlocked: Math.max(0, (stats.toxicBlocked || 0) - (last.toxicBlocked || 0)),
       spamBlocked: Math.max(0, (stats.spamBlocked || 0) - (last.spamBlocked || 0)),
       timeSpent: Math.max(0, (stats.timeSpent || 0) - (last.timeSpent || 0)),
     };
 
-    const hasDelta = delta.videosFiltered || delta.toxicBlocked || delta.spamBlocked || delta.timeSpent;
+    const hasDelta =
+      delta.videosFiltered || delta.tweetsScanned || delta.toxicBlocked || delta.spamBlocked || delta.timeSpent;
     if (!hasDelta) return;
 
     const success = await postStatsToBackend(delta);
