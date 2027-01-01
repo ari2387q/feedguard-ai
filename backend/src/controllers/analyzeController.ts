@@ -19,7 +19,7 @@ export const analyzeController = {
       const { text } = req.body;
 
       // Validation
-      if (!text || typeof text !== 'string') {
+      if (!text || typeof text !== 'string' || !text.trim()) {
         res.status(400).json({ error: 'Missing or invalid "text" field.' });
         return;
       }

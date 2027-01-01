@@ -7,6 +7,7 @@ import analyzeRouter from './routes/analyze';
 import userRouter from './routes/user';
 import spamRouter from './routes/spam';
 import toxicRouter from './routes/toxic';
+import classifyRouter from './routes/classify';
 dotenv.config();
 
 const app = express();
@@ -20,6 +21,7 @@ app.use('/api/analyze', analyzeRouter);
 app.use('/api/user', userRouter);
 app.use('/api/spam', spamRouter);
 app.use('/api/toxic', toxicRouter);
+app.use('/api/classify', classifyRouter);
 /** Root route for quick browser checks */
 app.get('/', (_req, res) => {
   res.json({ status: 'FeedGuard backend', api: '/api/health' });

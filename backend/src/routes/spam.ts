@@ -3,21 +3,46 @@ import express from 'express';
 const router = express.Router();
 
 router.post('/', async (req, res) => {
-    try {
-        const { text } = req.body;
-        const response = await fetch(`${process.env.ML_SERVICE_URL}/predict`, {
-        
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text }),
-        });
-        
-        const data = await response.json();
-        res.json(data);
-    } catch (err) {
-        console.error('spam',err);
-        res.status(500).json({ error: 'Spam check failed' });
+  const { text } = req.body ?? {};
+  if (!text || typeof text !== 'string' || !text.trim()) {
+    res.status(400).json({ error: 'Missing or invalid "text" field.' });
+    return;
+  }
+  if (text.length > 5000) {
+    res.status(400).json({ error: 'Text exceeds maximum length of 5000 characters.' });
+    return;
+  }
+
+  const mlUrl = process.env.ML_SERVICE_URL;
+  if (!mlUrl) {
+    res.status(503).json({ error: 'ML service URL is not configured.' });
+    return;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const response = await fetch(`${mlUrl}/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      res.status(502).json({ error: `ML service returned ${response.status}` });
+      return;
     }
+
+    const data = await response.json();
+    res.json(data);
+  } catch (err) {
+    console.error('[spam] Error:', err);
+    res.status(502).json({ error: 'Spam check failed' });
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 export default router;
