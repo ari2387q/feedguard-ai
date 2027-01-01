@@ -34,3 +34,5 @@ Thumbs.db
 ml-service/venv/
 __pycache__/
 *.pyc
+*.tsbuildinfo
+
