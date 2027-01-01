@@ -1,0 +1,28 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1a1a24"/>
+      <stop offset="100%" stop-color="#0f0f14"/>
+    </linearGradient>
+    <linearGradient id="shield-grad" x1="96" y1="72" x2="416" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg-grad)"/>
+  <path
+    d="M256 76L106 138V245C106 341.5 170.5 428.5 256 452C341.5 428.5 406 341.5 406 245V138L256 76Z"
+    fill="url(#shield-grad)"
+    fill-opacity="0.2"
+    stroke="url(#shield-grad)"
+    stroke-width="28"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M196 260L236 300L322 212"
+    stroke="#a5b4fc"
+    stroke-width="32"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

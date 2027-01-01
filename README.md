@@ -1,18 +1,19 @@
 <div align="center">
 
-<img src="https://img.shields.io/badge/-FeedGuard%20AI%20v2-6366f1?style=for-the-badge&logo=googlechrome&logoColor=white" alt="FeedGuard AI v2"/>
+<img src="https://img.shields.io/badge/-FeedGuard%20AI%20v3.0.0-6366f1?style=for-the-badge&logo=googlechrome&logoColor=white" alt="FeedGuard AI v3.0.0"/>
 
-# 🛡️ FeedGuard AI v2
+# 🛡️ FeedGuard AI v3
 
-### *Reclaim your Twitter feed. Protect your mind.*
+### *Reclaim your X feed. Protect your mind.*
 
-FeedGuard AI v2 is a next-generation browser extension and full-stack ecosystem focused on silently guarding your X (Twitter) feed in real time. It detects toxic content and rage bait to protect you from engagement-farming algorithms. Backed by a powerful **Tri-Layer Intelligence Stack**: **Local Heuristics → Custom Logistic Regression ML Model → Groq LLM**.
+FeedGuard AI v3 is a browser extension and full-stack moderation system that guards your X (Twitter) feed in real time. It detects toxic content, rage bait, and social spam using a **Tri-Layer Intelligence Stack**: **Weighted Local Heuristics → Unified ML Classifier → Conditional Groq LLM**.
 
 <br/>
 
+[![Release](https://img.shields.io/badge/Release-v3.0.0-22c55e?style=flat-square&logo=github)](https://github.com/ari2387q/feedguard-ai/releases/latest)
 [![Manifest](https://img.shields.io/badge/Manifest-V3-6366f1?style=flat-square&logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/mv3/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.4-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Next.js](https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![scikit-learn](https://img.shields.io/badge/scikit--learn-ML-f7931e?style=flat-square&logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
 [![Groq](https://img.shields.io/badge/Groq-LLM-f97316?style=flat-square)](https://groq.com/)
@@ -22,15 +23,21 @@ FeedGuard AI v2 is a next-generation browser extension and full-stack ecosystem 
 
 ---
 
+> **Download Extension (v3.0.0)**  
+> Grab the latest packaged extension from [GitHub Releases](https://github.com/ari2387q/feedguard-ai/releases/latest) (`feedguard-ai-v3.0.0.zip`) or load `extension/` unpacked in Chrome/Brave/Firefox.
+
+---
+
 > **Demo-live example**  
 > ![Demo-live example](./assets/example.png)  
-> *Watch FeedGuard AI v2 in action.*
+> *Watch FeedGuard AI in action.*
 
 ---
 
 ## 📖 Table of Contents
 
-- [What Is FeedGuard AI v2?](#-what-is-feedguard-ai-v2)
+- [What Is FeedGuard AI?](#-what-is-feedguard-ai)
+- [What's New in v3.0.0](#-whats-new-in-v300)
 - [The Tri-Layer Intelligence Stack](#-the-tri-layer-intelligence-stack)
 - [Full System Architecture](#-full-system-architecture)
 - [Feature Deep-Dive](#-feature-deep-dive)
@@ -49,9 +56,21 @@ FeedGuard AI v2 is a next-generation browser extension and full-stack ecosystem 
 
 ---
 
-## 🌟 What Is FeedGuard AI v2?
+## 🌟 What Is FeedGuard AI?
 
-Modern social media platforms are engineered to maximise engagement at any cost — outrage-inducing posts and infinite scroll designed to trap you. **FeedGuard AI v2** fights back.
+Modern social media platforms are engineered to maximise engagement at any cost — outrage-inducing posts and infinite scroll designed to trap you. **FeedGuard AI** fights back.
+
+---
+
+## ✨ What's New in v3.0.0
+
+- **Weighted, Normalized Local Heuristics:** Unicode `NFKC`, zero-width, and leetspeak normalization; crypto/link/mention-flood spam signals; severe vs. mild toxicity weights; and quoted/negation false-positive guards.
+- **Unified ML Inference (`/predict-all` & `/api/classify`):** Combines spam and toxicity scoring into a single HTTP round-trip, backed by a retrained, calibrated `tweet_eval` toxicity model (`0.8118` ROC-AUC).
+- **Conditional ML-to-Groq Escalation:** Confident ML `CLEAN` (`>= 85%`) bypasses Groq (~34.5% fewer LLM calls), while uncertain and rage-bait posts escalate to Groq.
+- **Resilient X DOM Detection & Error Handling:** Adapts to X's updated DOM, bounds `analysisCache` to 500 entries, deduplicates in-flight posts, and never caches failed ML/Groq calls as clean.
+- **Groq & Backend Hardening:** `<post_content>` prompt-injection delimiters, 10s request timeouts, `429`/`5xx` retry handling, and atomic MongoDB `$inc` stat updates.
+- **Refreshed UI/UX & Weekly Analytics:** Crisp custom SVG icons across the popup and Next.js dashboard, compact popup layout, active X browsing time + `tweetsScanned` tracking, and a 7-day Toxic vs. Spam breakdown with weekly rates.
+- **Automated Tests:** Unit and integration tests using `node:test` (`backend/tests/`, `extension/tests/`) and FastAPI `TestClient` (`ml-service/test_api.py`).
 
 It is a comprehensive **browser extension** (Chrome & Firefox/AMO) currently focused on **X (Twitter)**, operating silently in the background. Every tweet is analysed before it reaches your eyes. Instead of relying on a single slow or expensive technique, FeedGuard v2 uses a highly optimised **Tri-Layer Intelligence Stack**, combining rapid local processing with advanced machine learning and state-of-the-art LLMs.
 
@@ -264,11 +283,18 @@ npm run build
 
 ## 📡 API Reference
 
-- **`POST /api/analyze`** — Classifies tweet toxicity/ragebait via Groq.
-- **`POST /api/spam`** — Proxies classification to Python ML service.
-- **`GET /api/user?userId=demo`** — Fetches full stat history from MongoDB.
-- **`POST /predict`** *(Port 8000)* — Directly predicts SPAM/HAM via scikit-learn model.
-- **`POST /predict-toxic`** *(Port 8000)* — Directly predicts toxicity levels via custom ML model.
+- **`POST /api/classify`** — Unified ML spam + toxicity classification via `/predict-all`.
+- **`POST /api/analyze`** — Classifies tweet toxicity, rage-bait, and clickbait via Groq.
+- **`POST /api/spam`** / **`POST /api/toxic`** — Individual ML proxy endpoints.
+- **`GET /api/user?userId=<id>`** — Fetches stat history and 7-day weekly rates from MongoDB.
+- **`POST /predict-all`** *(Port 8000)* — Combined SPAM/HAM + TOXIC/CLEAN prediction in one FastAPI call.
+- **`POST /predict`** / **`POST /predict-toxic`** *(Port 8000)* — Individual scikit-learn prediction endpoints.
+
+---
+
+## 📦 Releases
+
+Download the latest packaged browser extension from [**GitHub Releases**](https://github.com/ari2387q/feedguard-ai/releases/latest) (`feedguard-ai-v3.0.0.zip`).
 
 ---
 
